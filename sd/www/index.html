@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#112f3c">
+<title>Cutty Sark · Shipping Forecast</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><div class="mast"><span class="mark" aria-hidden="true">⚓</span><div><p>SHIPPING FORECAST</p><h1>Cutty Sark</h1></div><output id="connection">Connecting</output></div></header>
+<main><nav aria-label="Device pages"><a href="#player">Player</a><a href="#areas">Shipping areas</a><a href="#settings">Settings</a><a href="#diagnostics">Diagnostics</a></nav>
+<section id="player"><h2>Forecast player</h2><article><small>CURRENT RECORDING</small><h3 id="currentTitle">Checking SD card…</h3><p id="currentMeta"></p><button data-action="play">▶ Play forecast</button></article>
+<article><small>BACKUP RECORDING</small><h3 id="backupTitle">Checking SD card…</h3><p id="backupMeta"></p><button data-action="backup">Play backup</button></article>
+<p>During playback the player switches off Wi-Fi. Press the physical button to stop. This page reconnects when Wi-Fi returns.</p><button data-action="update">Check for a new forecast</button><p id="checks"></p></section>
+<section id="areas" hidden><h2>Shipping areas</h2><p>Open the chart to view it at full size or pinch to zoom.</p><a href="/shipping-areas.png"><img src="/shipping-areas.png" loading="lazy" alt="Map of the named Shipping Forecast sea areas"></a><p><a href="/map-credit.txt">Map credits</a></p></section>
+<section id="settings" hidden><h2>Device settings</h2><form id="preferences">
+<label>RSS feed <input name="feed" type="url" required maxlength="511"></label>
+<label>Check interval (hours) <input name="hours" type="number" min="1" max="168" required></label>
+<label>OLED brightness (0–255) <input name="brightness" type="number" min="0" max="255" required></label>
+<label>Clock timezone <select name="timezone"><option value="CET-1CEST,M3.5.0/2,M10.5.0/3">Europe/Vienna</option><option value="GMT0BST,M3.5.0/1,M10.5.0/2">Europe/London</option><option value="UTC0">UTC</option></select></label>
+<fieldset><legend>Change Wi-Fi network</legend><label>Network name <input name="ssid" autocomplete="off" maxlength="32"></label><label>New Wi-Fi password <input name="password" type="password" maxlength="63" autocomplete="new-password"></label><p>Leave the network name blank to keep the saved credentials.</p></fieldset>
+<button>Save settings</button></form><div class="controls"><button data-action="sync">Sync clock</button><button data-action="setup">Open setup network</button><button data-action="qr">Show OLED QR</button></div></section>
+<section id="diagnostics" hidden><h2>Diagnostics</h2><dl id="stats"></dl><div class="controls"><button data-log="log">Download current log</button><button data-log="previous-log">Download previous log</button><button data-action="clear">Clear logs</button><button data-action="restart">Restart device</button></div></section>
+<p id="message" role="status"></p>
+<dialog id="login"><form method="dialog"><h2>Device access</h2><label>Access key from USB console <input id="key" type="password" autocomplete="off" maxlength="32"></label><div class="controls"><button value="ok">Unlock</button><button value="cancel">Cancel</button></div></form></dialog>
+</main><footer>Cutty Sark · Local receiver</footer></body></html>

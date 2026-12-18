@@ -1,0 +1,52 @@
+Target build verification — 27 November 2026
+ESP-IDF 5.4.2; GCC 14.2.0; target esp32c3; firmware 0.2.0
+Codec 2.6.2; Expat 2.8.4; mDNS 1.8.2
+No hardware connected. Static free memory is not measured runtime heap.
+
+normal: PASS build and size
+Memory Type Usage Summary                            
+┏━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ Memory            ┃              ┃          ┃                ┃               ┃
+┃ Type/Section      ┃ Used [bytes] ┃ Used [%] ┃ Remain [bytes] ┃ Total [bytes] ┃
+┡━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ Flash Code        │      1113418 │          │                │               │
+│    .text          │      1113418 │          │                │               │
+│ Flash Data        │       272496 │          │                │               │
+│    .rodata        │       272240 │          │                │               │
+│    .appdesc       │          256 │          │                │               │
+│ DRAM              │       126596 │     39.4 │         194700 │        321296 │
+│    .text          │        87900 │    27.36 │                │               │
+│    .bss           │        26816 │     8.35 │                │               │
+│    .data          │        11880 │      3.7 │                │               │
+│ RTC SLOW          │           52 │     0.63 │           8140 │          8192 │
+│    .force_fast    │           28 │     0.34 │                │               │
+│    .rtc_reserved  │           24 │     0.29 │                │               │
+└───────────────────┴──────────────┴──────────┴────────────────┴───────────────┘
+Total image size: 1485722 bytes (.bin may be padded larger)
+
+Binary bytes: 1485840
+
+offline-bench: PASS build and size
+Memory Type Usage Summary                            
+┏━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ Memory            ┃              ┃          ┃                ┃               ┃
+┃ Type/Section      ┃ Used [bytes] ┃ Used [%] ┃ Remain [bytes] ┃ Total [bytes] ┃
+┡━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ Flash Code        │      1069626 │          │                │               │
+│    .text          │      1069626 │          │                │               │
+│ Flash Data        │       266144 │          │                │               │
+│    .rodata        │       265888 │          │                │               │
+│    .appdesc       │          256 │          │                │               │
+│ DRAM              │       125906 │    39.19 │         195390 │        321296 │
+│    .text          │        87858 │    27.34 │                │               │
+│    .bss           │        26176 │     8.15 │                │               │
+│    .data          │        11872 │      3.7 │                │               │
+│ RTC SLOW          │           52 │     0.63 │           8140 │          8192 │
+│    .force_fast    │           28 │     0.34 │                │               │
+│    .rtc_reserved  │           24 │     0.29 │                │               │
+└───────────────────┴──────────────┴──────────┴────────────────┴───────────────┘
+Total image size: 1435528 bytes (.bin may be padded larger)
+
+Binary bytes: 1435648
+
+The environment lacked optional ESP_ROM_ELF_DIR debugger symbols; GDB init generation reported a nonfatal warning. Firmware compilation, linking and image size checks completed successfully.

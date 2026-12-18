@@ -1,0 +1,23 @@
+name: Build ESP32-C3 firmware
+on: [push, workflow_dispatch]
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.4.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and report size
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32c3
+          idf.py build size
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cutty-sark-esp32c3
+          path: |
+            build/*.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/flash_args
+            dependencies.lock

@@ -1,244 +1,258 @@
-#include <stdio.h>
-#include <string.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "esp_log.h"
+#include "app.h"
+#include "driver/gpio.h"
 #include "esp_system.h"
+#include "hardware_pins.h"
 #include "nvs_flash.h"
-#include "esp_task_wdt.h"
-
-#include "app_config.h"
-#include "app_state.h"
-#include "button.h"
-#include "oled.h"
-#include "qr_display.h"
-#include "audio_player.h"
-#include "sd_storage.h"
-#include "recording_manager.h"
-#include "download_manager.h"
-#include "wifi_manager.h"
-#include "time_manager.h"
-#include "web_server.h"
-#include "diagnostics.h"
-#include "event_log.h"
-
-static const char *TAG = "cutty_sark";
-
-/* Button poll task — runs every 10ms */
-static void button_poll_task(void *arg)
-{
-    while (1) {
-        button_poll();
-        qr_display_update();
-        vTaskDelay(pdMS_TO_TICKS(10));
-    }
+#include <stdarg.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+SemaphoreHandle_t log_file_mutex;
+atomic_int mode = BOOT, action = NONE;
+_Atomic uint32_t requested_at;
+atomic_bool stop_audio;
+static char logs[24][144];
+static unsigned count, dropped;
+bool exclusive(void) {
+  int m = mode;
+  return m == PREPARE || m == PLAYING || m == BACKUP || m == STOPPING ||
+         m == RESTORE;
 }
-
-/* OLED clock update task — once per minute */
-static void oled_clock_task(void *arg)
-{
-    char hhmm[8];
-    while (1) {
-        if (!oled_qr_active()) {
-            time_manager_get_hhmm(hhmm, sizeof(hhmm));
-            oled_draw_clock(hhmm);
-
-            /* Update status icon based on state */
-            app_state_t state = app_state_get();
-            oled_icon_t icon = OLED_ICON_NONE;
-            switch (state) {
-                case APP_STATE_PLAYING:
-                case APP_STATE_PREPARE_PLAYBACK:
-                case APP_STATE_BACKUP_PLAYBACK:
-                    icon = OLED_ICON_PLAY;
-                    break;
-                case APP_STATE_DOWNLOAD:
-                    icon = OLED_ICON_DOWNLOAD;
-                    break;
-                case APP_STATE_RSS_CHECK:
-                    icon = OLED_ICON_REFRESH;
-                    break;
-                case APP_STATE_ERROR:
-                    icon = OLED_ICON_ERROR;
-                    break;
-                case APP_STATE_WIFI_SETUP:
-                    icon = OLED_ICON_WIFI;
-                    break;
-                default:
-                    icon = OLED_ICON_NONE;
-                    break;
-            }
-            oled_draw_icon(icon);
+bool request(Action a) {
+  if (exclusive())
+    return false;
+  int empty = NONE;
+  if (a == PLAY || a == PLAY_BACKUP) {
+    requested_at = (uint32_t)ms();
+    atomic_store(&action, a);
+    return true;
+  }
+  return atomic_compare_exchange_strong(&action, &empty, a);
+}
+void note(const char *fmt, ...) {
+  if (count == 24) {
+    dropped++;
+    return;
+  }
+  char *line = logs[count++];
+  int n = snprintf(line, 144, "%lldms ", (long long)ms());
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(line + n, 144 - n, fmt, ap);
+  va_end(ap);
+}
+void flush_logs(void) {
+  if (!count && !dropped)
+    return;
+  xSemaphoreTake(log_file_mutex, portMAX_DELAY);
+  struct stat st;
+  const char *a = ROOT "/logs/log0.txt", *b = ROOT "/logs/log1.txt";
+  if (sd_ok && !stat(a, &st) && st.st_size + 144 * count > 65536) {
+    unlink(b);
+    rename(a, b);
+  }
+  FILE *f = sd_ok ? fopen(a, "a") : NULL;
+  for (unsigned i = 0; i < count; i++) {
+    puts(logs[i]);
+    if (f)
+      fprintf(f, "%s\n", logs[i]);
+  }
+  if (dropped) {
+    printf("dropped=%u\n", dropped);
+    if (f)
+      fprintf(f, "dropped=%u\n", dropped);
+  }
+  if (f)
+    fclose(f);
+  count = dropped = 0;
+  xSemaphoreGive(log_file_mutex);
+}
+static void button(void *unused) {
+  bool stable = true, sample = true, suppress = false;
+  int64_t changed = ms(), pressed = 0;
+  for (;;) {
+    bool level = gpio_get_level(PLAY_KEY) != 0;
+    int64_t now = ms();
+    if (level != sample) {
+      sample = level;
+      changed = now;
+    }
+    if (stable != sample && now - changed >= 25) {
+      stable = sample;
+      if (!stable) {
+        pressed = now;
+        suppress = exclusive();
+        if (suppress)
+          stop_audio = true;
+      } else if (!suppress) {
+        int64_t elapsed = now - pressed;
+        request(elapsed < 1500   ? PLAY
+                : elapsed < 5000 ? SHOW_QR
+                : elapsed < 8000 ? UPDATE
+                                 : PROVISION);
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
+static bool bad_current;
+static void persist_bad_current(void) {
+  if (bad_current) {
+    nvs_set_u32(nv, "badgen", catalog.gen);
+    nvs_commit(nv);
+  }
+}
+static void playback(bool backup) {
+  bool setup = mode == SETUP || !*cfg.ssid;
+  stop_audio = false;
+  mode = PREPARE;
+  int64_t began = ms();
+  note("play requested");
+  bool ok = false;
+  if (services_stop() && sd_ok) {
+    vTaskPrioritySet(NULL, 6);
+    if (!backup && !stop_audio) {
+      mode = PLAYING;
+      draw(true);
+      ok = playable_record(catalog.current) &&
+           play_file(slot_path(catalog.current.slot), false);
+      if (!ok && !stop_audio)
+        bad_current = true;
+    }
+    if ((backup || !ok) && !stop_audio) {
+      mode = BACKUP;
+      draw(true);
+      note("backup playback");
+      ok = playable_record(catalog.backup) &&
+           play_file(slot_path(catalog.backup.slot), false);
+    }
+  }
+  vTaskPrioritySet(NULL, 1);
+  bool error = !ok && !stop_audio;
+  mode = STOPPING;
+  note("session elapsed_ms=%lld", (long long)(ms() - began));
+  mode = RESTORE;
+  persist_bad_current();
+  flush_logs();
+  mode = IDLE;
+#if !CONFIG_CUTTY_BENCH
+  if (!services_start(setup))
+    error = true;
+#else
+  (void)setup;
+#endif
+  if (error)
+    mode = ERROR_STATE;
+}
+void mark_good(void) { bad_current = false; }
+bool current_failed(void) { return bad_current; }
+void app_main(void) {
+  log_file_mutex = xSemaphoreCreateMutex();
+  if (!log_file_mutex) {
+    printf("Log mutex unavailable\n");
+    return;
+  }
+  esp_err_t err = nvs_flash_init();
+  if (err != ESP_OK || nvs_open("cutty", NVS_READWRITE, &nv) != ESP_OK) {
+    printf("NVS unavailable; retaining flash. Inspect partition via USB.\n");
+    return;
+  }
+  load_config();
+  display_init();
+  draw(true);
+  gpio_config_t key = {.pin_bit_mask = 1ULL << PLAY_KEY,
+                       .mode = GPIO_MODE_INPUT,
+                       .pull_up_en = GPIO_PULLUP_ENABLE};
+  gpio_config(&key);
+  if (xTaskCreate(button, "button", 2304, NULL, 8, NULL) != pdPASS) {
+    note("button task unavailable");
+    flush_logs();
+    return;
+  }
+  sd_ok = mount_card();
+  bool codec = codec_init();
+  note("boot reset=%d sd=%d codec=%d", esp_reset_reason(), sd_ok, codec);
+  if (sd_ok)
+    recover_catalog();
+  uint32_t stored = 0;
+  if (nvs_get_u32(nv, "badgen", &stored) == ESP_OK)
+    bad_current = stored == catalog.gen;
+  if (nvs_get_u32(nv, "checked", &stored) == ESP_OK)
+    last_check = stored;
+  if (nvs_get_u32(nv, "updated", &stored) == ESP_OK)
+    last_update = stored;
+  mode = IDLE;
+#if !CONFIG_CUTTY_BENCH
+  services_init();
+  if (action != PLAY && action != PLAY_BACKUP && !services_start(false))
+    mode = ERROR_STATE;
+#else
+  note("offline bench firmware: Wi-Fi disabled");
+#endif
+  int64_t due = 0, screen_until = 0;
+  int backoff = 30;
+  for (;;) {
+    Action a = atomic_exchange(&action, NONE);
+    if (a == NONE && settings_pending)
+      a = APPLY;
+    bool manual = a == UPDATE;
+    if (a == PLAY || a == PLAY_BACKUP) {
+      playback(a == PLAY_BACKUP);
+      screen_until = ms() + 5000;
+    }
+    if (a == SHOW_QR) {
+      mode = QR;
+      screen_until = ms() + 30000;
+    }
+#if !CONFIG_CUTTY_BENCH
+    if (a == PROVISION || a == APPLY) {
+      if (services_stop()) {
+        if (a == APPLY) {
+          load_config();
+          settings_pending = false;
         }
-        vTaskDelay(pdMS_TO_TICKS(60000));  /* once per minute */
+        mode = IDLE;
+        if (!services_start(a == PROVISION))
+          mode = ERROR_STATE;
+      }
+      due = 0;
     }
-}
-
-/* Button gesture callback → post event to state machine */
-static void button_gesture_handler(button_gesture_t gesture)
-{
-    app_event_t ev = APP_EVENT_NONE;
-    app_state_t state = app_state_get();
-
-    bool playing = app_state_playback_active();
-
-    switch (gesture) {
-        case BUTTON_GESTURE_SHORT:
-            ev = playing ? APP_EVENT_BUTTON_STOP : APP_EVENT_BUTTON_SHORT;
-            break;
-        case BUTTON_GESTURE_MEDIUM:
-            ev = APP_EVENT_BUTTON_MEDIUM;
-            break;
-        case BUTTON_GESTURE_LONG:
-            ev = APP_EVENT_BUTTON_LONG;
-            break;
-        case BUTTON_GESTURE_XLONG:
-            ev = APP_EVENT_BUTTON_XLONG;
-            break;
-        default:
-            return;
+    if (a == SYNC)
+      sync_clock();
+#endif
+    if (a == CLEAR_LOG) {
+      xSemaphoreTake(log_file_mutex, portMAX_DELAY);
+      unlink(ROOT "/logs/log0.txt");
+      unlink(ROOT "/logs/log1.txt");
+      count = dropped = 0;
+      xSemaphoreGive(log_file_mutex);
     }
-
-    ESP_LOGI(TAG, "Button gesture %d → event %d", gesture, ev);
-    app_state_post(ev);
-}
-
-/* Player event callback */
-static void player_event_handler(player_state_t new_state, void *user_data)
-{
-    switch (new_state) {
-        case PLAYER_STATE_PLAYING:
-            /* Enter exclusive playback mode: disable Wi-Fi, queue logs */
-            ESP_LOGI(TAG, "Playback started — disabling Wi-Fi");
-            wifi_manager_disable();
-            web_server_stop();
-            event_log_set_playback_mode(true);
-            app_state_post(APP_EVENT_NONE);  /* state already transitioned */
-            break;
-        case PLAYER_STATE_IDLE:
-            /* Playback ended — restore services */
-            ESP_LOGI(TAG, "Playback ended — restoring services");
-            event_log_set_playback_mode(false);
-            wifi_manager_enable();
-            web_server_start();
-            app_state_post(APP_EVENT_PLAYBACK_COMPLETE);
-            break;
-        case PLAYER_STATE_ERROR:
-            ESP_LOGE(TAG, "Playback error");
-            event_log_set_playback_mode(false);
-            wifi_manager_enable();
-            web_server_start();
-            app_state_post(APP_EVENT_PLAYBACK_ERROR);
-            break;
-        default:
-            break;
+    if (a == REBOOT) {
+      flush_logs();
+      esp_restart();
     }
-}
-
-void app_main(void)
-{
-    ESP_LOGI(TAG, "=== Cutty Sark boot ===");
-    ESP_LOGI(TAG, "Chip: %s", diagnostics_get_chip_model());
-
-    /* Step 1: NVS */
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
+    services_tick();
+    if ((mode == QR || mode == UPDATED || mode == ERROR_STATE) &&
+        ms() >= screen_until)
+      mode = IDLE;
+    if (connected && sd_ok && action == NONE &&
+        (manual || (ms() >= due && mode != QR))) {
+      bool ok = update_feed(manual);
+      if (action == NONE) {
+        mode = ok ? UPDATED : ERROR_STATE;
+        screen_until = ms() + (ok ? 1500 : 5000);
+        due = ms() +
+              (ok ? (int64_t)cfg.hours * 3600000 : (int64_t)backoff * 1000);
+        backoff = ok ? 30 : (backoff >= 900 ? 1800 : backoff * 2);
+        note("update %s", ok ? "complete" : "failed");
+      } else {
+        mode = IDLE;
+        due = 0;
+        note("update deferred");
+      }
     }
-    ESP_ERROR_CHECK(err);
-
-    /* Step 2: Load config */
-    static app_config_t config;
-    app_config_load(&config);
-    ESP_LOGI(TAG, "Config loaded: RSS=%s, interval=%lu h",
-             config.rss_url, (unsigned long)config.rss_interval_hours);
-
-    /* Step 3: Diagnostics */
-    diagnostics_init();
-
-    /* Step 4: Event log */
-    event_log_init();
-    event_log_write(LOG_LEVEL_INFO, TAG, "Boot sequence started");
-
-    /* Step 5: State machine */
-    ESP_ERROR_CHECK(app_state_init());
-
-    /* Step 6: OLED */
-    ESP_ERROR_CHECK(oled_init());
-    oled_set_brightness(config.oled_brightness);
-    oled_draw_clock("--:--");
-
-    /* Step 7: Button */
-    ESP_ERROR_CHECK(button_init());
-    button_set_callback(button_gesture_handler);
-
-    /* Step 8: SD card */
-    err = sd_storage_init();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "SD mount failed — continuing without SD");
-        event_log_write(LOG_LEVEL_ERROR, TAG, "SD mount failed");
-        oled_draw_icon(OLED_ICON_ERROR);
-    } else {
-        event_log_write(LOG_LEVEL_INFO, TAG, "SD card mounted");
-    }
-
-    /* Step 9: Recording manager (recovers incomplete transactions) */
-    if (sd_storage_is_mounted()) {
-        ESP_ERROR_CHECK(recording_manager_init());
-        if (recording_manager_has_current()) {
-            event_log_write(LOG_LEVEL_INFO, TAG, "Current recording found");
-        } else {
-            event_log_write(LOG_LEVEL_WARN, TAG, "No current recording");
-        }
-    }
-
-    /* Step 10: Audio player */
-    ESP_ERROR_CHECK(player_init());
-    player_set_event_callback(player_event_handler, NULL);
-
-    /* Step 11: Download manager */
-    ESP_ERROR_CHECK(download_manager_init());
-
-    /* Step 12: Time manager */
-    ESP_ERROR_CHECK(time_manager_init(config.timezone));
-
-    /* Step 13: Wi-Fi */
-    ESP_ERROR_CHECK(wifi_manager_init());
-
-    /* Step 14: Web server */
-    ESP_ERROR_CHECK(web_server_start());
-
-    /* Step 15: Start background tasks */
-    xTaskCreate(button_poll_task, "btn_poll", 2048, NULL, 10, NULL);
-    xTaskCreate(oled_clock_task, "oled_clock", 2048, NULL, 5, NULL);
-
-    /* Step 16: Connect Wi-Fi if credentials exist */
-    if (config.wifi_ssid[0] != '\0') {
-        event_log_write(LOG_LEVEL_INFO, TAG, "Connecting to Wi-Fi: %s", config.wifi_ssid);
-        wifi_manager_connect(config.wifi_ssid, config.wifi_password);
-    } else {
-        ESP_LOGW(TAG, "No Wi-Fi credentials — starting setup AP");
-        wifi_manager_start_setup_ap();
-        app_state_transition(APP_STATE_WIFI_SETUP);
-    }
-
-    /* Step 17: Start SNTP (if Wi-Fi connects) */
-    if (config.ntp_enabled) {
-        time_manager_start_sntp();
-    }
-
-    /* Step 18: Start mDNS */
-    wifi_manager_start_mdns(config.hostname);
-
-    /* Step 19: Transition to IDLE (or stay in WIFI_SETUP) */
-    if (config.wifi_ssid[0] != '\0') {
-        app_state_transition(APP_STATE_IDLE);
-    }
-
-    event_log_write(LOG_LEVEL_INFO, TAG, "Boot sequence complete");
-    ESP_LOGI(TAG, "=== Cutty Sark ready ===");
-
-    /* Step 20: Run state machine event loop (blocking) */
-    app_state_run();
+    draw(false);
+    flush_logs();
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
 }

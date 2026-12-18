@@ -1,0 +1,8 @@
+PASS RSS: 128 chunk boundaries, offset ordering, escaped values, misleading MIME, malformed XML, DTD, URL and date validation
+PASS catalogue: seed, partial download, pre-publish reset, promotion, 1024 torn manifest lengths, known-bad current, size mismatch
+fast.m4a accepted=1 duration_ms=1023
+tail.m4a accepted=0 duration_ms=0
+truncated.m4a accepted=0 duration_ms=1023
+invalid.m4a accepted=0 duration_ms=0
+PASS JavaScript syntax
+PASS web controller (mock transport): metadata, play POST, unavailable backup, disconnect, reconnect, navigation

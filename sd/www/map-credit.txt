@@ -1,0 +1,4 @@
+The bundled PNG is an original schematic locator of Shipping Forecast sea areas. Markers indicate approximate area centres. It is not for navigation.
+Optional detailed replacement installed with -DetailedMap: UK shipping forecast zones, Emoscopes (2007), unmodified.
+Source: https://commons.wikimedia.org/wiki/File:UK_shipping_forecast_zones.png
+Licence: Creative Commons Attribution-ShareAlike 3.0 Unported, https://creativecommons.org/licenses/by-sa/3.0/

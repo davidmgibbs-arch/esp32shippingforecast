@@ -1,0 +1,5 @@
+27 November 2026: BLOCKED (environment)
+Chromium 141 / Playwright launch failed before any page loaded.
+FATAL process_singleton_posix.cc: socket() failed: Operation not permitted.
+No real-browser assertions executed. Run tests/web_smoke.py on a host that permits Chromium process sockets.
+Mock DOM/transport JavaScript tests passed separately; see host-results-current.txt.

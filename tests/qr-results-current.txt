@@ -1,0 +1,1 @@
+PASS decoded compiled bitmap payload: http://cs.local (enlarged digital raster)
