@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cutty Sark — Shipping Forecast</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="nav">
+        <a href="#player" class="nav-link active">Player</a>
+        <a href="#areas" class="nav-link">Shipping Areas</a>
+        <a href="#settings" class="nav-link">Settings</a>
+        <a href="#diag" class="nav-link">Diagnostics</a>
+    </nav>
+
+    <main>
+        <!-- Player Page -->
+        <section id="player" class="page active">
+            <div class="card">
+                <h1>Cutty Sark</h1>
+                <p class="subtitle">BBC Shipping Forecast Player</p>
+
+                <div class="now-playing">
+                    <h2 id="episode-title">No recording</h2>
+                    <p id="episode-date" class="muted"></p>
+                    <p id="episode-size" class="muted"></p>
+                </div>
+
+                <div class="status-row">
+                    <span id="status-current" class="badge">Current: —</span>
+                    <span id="status-backup" class="badge">Backup: —</span>
+                    <span id="status-last-update" class="badge">Last update: —</span>
+                </div>
+
+                <div class="controls">
+                    <button id="btn-play" class="btn btn-primary">▶ Play</button>
+                    <button id="btn-stop" class="btn btn-secondary" disabled>⏹ Stop</button>
+                    <button id="btn-update" class="btn btn-secondary">↻ Manual Update</button>
+                    <button id="btn-backup" class="btn btn-secondary">B Play Backup</button>
+                </div>
+
+                <p id="playback-notice" class="notice hidden">
+                    Playing audio — Wi-Fi will disconnect. Reconnects automatically after playback.
+                </p>
+            </div>
+        </section>
+
+        <!-- Shipping Areas Page -->
+        <section id="areas" class="page">
+            <div class="card">
+                <h1>Shipping Areas</h1>
+                <div class="image-container">
+                    <img id="areas-map" src="shipping-areas.png" alt="BBC Shipping Areas map">
+                </div>
+                <a href="shipping-areas.png" target="_blank" class="btn btn-secondary">Open full resolution</a>
+            </div>
+        </section>
+
+        <!-- Settings Page -->
+        <section id="settings" class="page">
+            <div class="card">
+                <h1>Settings</h1>
+                <form id="settings-form">
+                    <label>RSS Feed URL
+                        <input type="url" id="set-rss-url" placeholder="https://...">
+                    </label>
+                    <label>Update Interval (hours)
+                        <input type="number" id="set-rss-interval" min="1" max="168" value="3">
+                    </label>
+                    <label>Wi-Fi SSID
+                        <input type="text" id="set-wifi-ssid">
+                    </label>
+                    <label>Wi-Fi Password
+                        <input type="password" id="set-wifi-password">
+                    </label>
+                    <label>OLED Brightness (0–255)
+                        <input type="range" id="set-oled-brightness" min="0" max="255" value="128">
+                    </label>
+                    <label>Timezone
+                        <input type="text" id="set-timezone" placeholder="CET-1CEST,M3.5.0,M10.5.0/3">
+                    </label>
+                    <div class="controls">
+                        <button type="submit" class="btn btn-primary">Save Settings</button>
+                        <button type="button" id="btn-reboot" class="btn btn-danger">Reboot Device</button>
+                        <button type="button" id="btn-setup-mode" class="btn btn-secondary">Wi-Fi Setup Mode</button>
+                    </div>
+                </form>
+                <p class="muted">Firmware version: <span id="fw-version">—</span></p>
+            </div>
+        </section>
+
+        <!-- Diagnostics Page -->
+        <section id="diag" class="page">
+            <div class="card">
+                <h1>Diagnostics</h1>
+                <pre id="diag-output" class="diag-output">Loading…</pre>
+                <div class="controls">
+                    <button id="btn-refresh-diag" class="btn btn-secondary">↻ Refresh</button>
+                    <button id="btn-download-logs" class="btn btn-secondary">⬇ Download Logs</button>
+                    <button id="btn-clear-logs" class="btn btn-danger">Clear Logs</button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
