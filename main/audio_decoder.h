@@ -53,6 +53,11 @@ void decoder_stop(void);
  * Returns number of PCM samples written, or 0 at EOF, or <0 on error. */
  int decoder_decode_chunk(int16_t *pcm_out, size_t max_samples);
 
+/* Run decoding to completion (push mode with callback).
+ * Blocks until EOF, error, or decoder_stop() is called.
+ * Returns ESP_OK on successful completion, ESP_FAIL on error. */
+ esp_err_t decoder_run(void);
+
 /* Get decoder state. */
 decoder_state_t decoder_get_state(void);
 

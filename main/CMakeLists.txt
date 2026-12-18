@@ -19,6 +19,7 @@ idf_component_register(
         "web_server.c"
         "diagnostics.c"
         "event_log.c"
+        "mp4.c"
     INCLUDE_DIRS
         "."
     REQUIRES
@@ -39,4 +40,7 @@ idf_component_register(
         json
         esp_timer
         esp_task_wdt
+        esp_app_format
+        bootloader_support
+        esp_rom
 )

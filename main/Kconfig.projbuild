@@ -1,0 +1,9 @@
+menu "Cutty Sark"
+    config CUTTY_BENCH
+        bool "Offline bench build (never start Wi-Fi)"
+        default n
+        help
+            Exercise local HE-AAC output and the physical stop button
+            without provisioning. Useful for testing audio pipeline
+            on the bench before connecting to a network.
+endmenu

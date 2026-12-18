@@ -1,22 +1,17 @@
 ## IDF Component Manager manifest
-version: "1.0.0"
+version: "1.1.0"
 
 description: "Cutty Sark BBC Shipping Forecast Player — ESP32-C3 firmware"
 
 dependencies:
-  espressif/esp_audio_codec: "^1.5.0"
-  espressif/led_strip: "^2.5.0"
-  espressif/qrcode: "^1.0.0"
+  idf: ">=5.1"
+  espressif/esp_audio_codec: "^2.6.0"
   espressif/mdns: "^1.2.0"
+  espressif/qrcode: "^1.0.0"
   espressif/http_server: "^1.2.0"
   espressif/esp-tls: "^1.2.0"
   espressif/esp_http_client: "^1.2.0"
-  espressif/esp_wifi_remote: "^1.0.0"
+  espressif/expat: "^2.6.0"
 
-  # AAC-Plus / HE-AAC decoder support
-  # Note: esp_audio_codec provides the AAC decoder interface.
-  # For HE-AAC (AAC-Plus/SBR) you need the optionally-enabled SBR module.
-  # Enable in sdkconfig: CONFIG_AAC_DECODER_ENABLE_SBR=y
-
-# Pin the IDF version range
-  idf: ">=5.1"
+# AAC-Plus / HE-AAC decoding via esp_audio_simple_dec with M4A support.
+# Requires esp_audio_codec >= 2.6.0 with SBR (Spectral Band Replication).

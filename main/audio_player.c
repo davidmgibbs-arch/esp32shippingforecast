@@ -11,7 +11,6 @@ static const char *TAG = "audio_player";
 
 #define PLAYER_TASK_STACK   8192
 #define PLAYER_TASK_PRIORITY 20
-#define PCM_CHUNK_SAMPLES   2048
 
 static player_state_t s_state = PLAYER_STATE_IDLE;
 static TaskHandle_t s_player_task = NULL;
@@ -73,8 +72,7 @@ static void player_task(void *arg)
         ESP_LOGI(TAG, "Preparing playback: %s", path);
         set_state(PLAYER_STATE_PREPARING);
 
-        /* Step 1: Disable Wi-Fi and network services (handled by app_state) */
-        /* Step 2: Open decoder */
+        /* Step 1: Open decoder (validates M4A structure) */
         esp_err_t err = decoder_open(path);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Decoder open failed: %s", decoder_get_error());
@@ -82,7 +80,7 @@ static void player_task(void *arg)
             continue;
         }
 
-        /* Step 3: Configure I2S output */
+        /* Step 2: Configure I2S output */
         decoder_info_t info;
         decoder_get_info(&info);
 
@@ -108,7 +106,7 @@ static void player_task(void *arg)
             continue;
         }
 
-        /* Step 4: Start decoding */
+        /* Step 3: Start decoding with PCM callback */
         err = decoder_start(pcm_output_cb, NULL);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Decoder start failed: %s", decoder_get_error());
@@ -122,26 +120,8 @@ static void player_task(void *arg)
         set_state(PLAYER_STATE_PLAYING);
         ESP_LOGI(TAG, "Playback started: %s", path);
 
-        /* Step 5: Decode loop — pull chunks and feed I2S
-         * In a full implementation, the decoder runs in its own task
-         * or this loop calls decoder_decode_chunk() repeatedly. */
-        static int16_t pcm_buf[PCM_CHUNK_SAMPLES * 2];  /* stereo */
-
-        while (s_state == PLAYER_STATE_PLAYING) {
-            int samples = decoder_decode_chunk(pcm_buf, PCM_CHUNK_SAMPLES * 2);
-            if (samples < 0) {
-                ESP_LOGE(TAG, "Decode error: %s", decoder_get_error());
-                break;
-            }
-            if (samples == 0) {
-                /* EOF */
-                ESP_LOGI(TAG, "Playback complete");
-                break;
-            }
-            /* PCM already fed via callback in push mode;
-             * in pull mode we'd write here: */
-            audio_output_write((uint8_t *)pcm_buf, samples * sizeof(int16_t), 100);
-        }
+        /* Step 4: Run decoding (blocks until EOF, error, or stop) */
+        err = decoder_run();
 
         /* Cleanup */
         decoder_stop();
@@ -149,9 +129,14 @@ static void player_task(void *arg)
         audio_output_stop();
         audio_output_deinit();
 
-        if (s_state == PLAYER_STATE_PLAYING) {
+        if (err == ESP_OK && s_state == PLAYER_STATE_PLAYING) {
+            ESP_LOGI(TAG, "Playback complete");
             set_state(PLAYER_STATE_IDLE);
+        } else if (s_state == PLAYER_STATE_PLAYING) {
+            ESP_LOGE(TAG, "Playback error: %s", decoder_get_error());
+            set_state(PLAYER_STATE_ERROR);
         }
+        /* If state was already changed by CTRL_STOP, don't override */
     }
 }
 
